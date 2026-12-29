@@ -1,0 +1,38 @@
+name: Build APK
+on:
+  push:
+    paths-ignore: ['**.zip']
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: C++ rules (CMake) checked by C#
+        run: |
+          f=$(find . -name Verify.csproj | head -1); [ -n "$f" ] || { echo "upload the project zip first"; exit 1; }
+          root=$(dirname "$(dirname "$f")")
+          cmake -S "$root/app/src/main/cpp" -B /tmp/core
+          cmake --build /tmp/core
+          LD_LIBRARY_PATH=/tmp/core dotnet run --project "$f"
+      - name: Build debug APK
+        run: |
+          f=$(find . -name 'settings.gradle*' -not -path './.git/*' | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)
+          [ -n "$f" ] || { echo "settings.gradle not found: upload the project zip first"; exit 1; }
+          cd "$(dirname "$f")"
+          gradle assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: APK
+          path: '**/build/outputs/apk/**/*.apk'
+          if-no-files-found: error
